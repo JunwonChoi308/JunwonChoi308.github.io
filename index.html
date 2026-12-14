@@ -6,6 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="혜택지갑" />
   <link rel="apple-touch-icon" sizes="512x512" href="apple-touch-icon.png" />
+  <meta name="robots" content="noindex, nofollow" />
   <title>혜택지갑</title>
   <style>
     :root {
@@ -200,13 +201,63 @@
       color: var(--sub);
     }
     .gift-img {
+      display: block;
       width: 100%;
-      max-height: 220px;
+      height: auto;
       object-fit: contain;
       border-radius: 12px;
       background: #f9fafb;
       margin-top: 10px;
       border: 1px solid var(--line);
+      cursor: zoom-in;
+    }
+    .barcode {
+      margin-top: 8px;
+      font-family: "SF Mono", ui-monospace, Menlo, monospace;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+      text-align: center;
+      color: var(--text);
+      background: #f9fafb;
+      border: 1px dashed var(--line);
+      border-radius: 10px;
+      padding: 8px 6px;
+    }
+    .gift-hint {
+      font-size: 11px;
+      color: var(--sub);
+      text-align: center;
+      margin: 6px 0 0;
+    }
+    .viewer {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.94);
+      z-index: 200;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+    }
+    .viewer.open { display: flex; }
+    .viewer img {
+      max-width: 100%;
+      max-height: 100%;
+      border-radius: 12px;
+      background: #fff;
+    }
+    .viewer-close {
+      position: absolute;
+      top: 14px;
+      right: 14px;
+      background: rgba(255, 255, 255, 0.18);
+      color: #fff;
+      border: none;
+      border-radius: 999px;
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 700;
     }
     .used-card {
       opacity: 0.52;
@@ -284,18 +335,18 @@
     <header>
       <div>
         <h1>혜택 지갑</h1>
-        <div class="updated">2026.11.25 21:05 기준 · 기프티콘·쿠폰·포인트</div>
+        <div class="updated">2026.12.14 18:30 기준 · 기프티콘·쿠폰·포인트</div>
       </div>
       <button class="add-btn" onclick="openModal()">+ 직접 추가</button>
     </header>
 
     <section class="summary-card">
-      <div class="summary-label">바로 쓸 수 있는 포인트 · 머니</div>
+      <div class="summary-label">바로 쓸 수 있는 혜택 합계</div>
       <div class="summary-total" id="totalBalance">5,585원</div>
       <div class="summary-row">
-        <div class="summary-pill">후기 +1,700원 적립 완료</div>
+        <div class="summary-pill" id="pointPill">포인트 · 적립금 5,585원</div>
+        <div class="summary-pill" id="giftCountPill">기프티콘 0장 · 0원</div>
         <div class="summary-pill">무신사 쿠폰 999+장</div>
-        <div class="summary-pill" id="giftCountPill">기프티콘 0개</div>
       </div>
     </section>
 
@@ -349,6 +400,11 @@
         <button class="btn-save" onclick="saveItem()">저장하기</button>
       </div>
     </div>
+  </div>
+
+  <div class="viewer" id="viewer" onclick="closeViewer()">
+    <img id="viewerImg" src="" alt="" />
+    <button class="viewer-close" onclick="closeViewer()">닫기</button>
   </div>
 
   <script>
@@ -408,6 +464,7 @@
     ];
 
     const STORAGE_KEY = 'junwon_benefit_wallet_v1';
+    const USED_KEY = 'junwon_benefit_wallet_used_v1';
     let currentFilter = 'all';
 
     function loadCustom() {
@@ -420,6 +477,50 @@
 
     function saveCustom(items) {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+    }
+
+    function loadUsedIds() {
+      try {
+        return new Set(JSON.parse(localStorage.getItem(USED_KEY) || '[]'));
+      } catch {
+        return new Set();
+      }
+    }
+
+    function saveUsedIds(ids) {
+      localStorage.setItem(USED_KEY, JSON.stringify([...ids]));
+    }
+
+    function isUsed(item, usedIds) {
+      return item.builtin ? usedIds.has(item.id) : !!item.used;
+    }
+
+    function parseWon(text) {
+      if (!text) return 0;
+      const m = String(text).replace(/[,\s]/g, '').match(/(\d+)원/);
+      return m ? Number(m[1]) : 0;
+    }
+
+    function itemValue(item) {
+      const fromText = parseWon(item.amount);
+      if (fromText > 0) return fromText;
+      return typeof item.numeric === 'number' ? item.numeric : 0;
+    }
+
+    function won(n) {
+      return n.toLocaleString('ko-KR') + '원';
+    }
+
+    function openViewer(src, title) {
+      const img = document.getElementById('viewerImg');
+      img.src = src;
+      img.alt = title || '기프티콘';
+      document.getElementById('viewer').classList.add('open');
+    }
+
+    function closeViewer() {
+      document.getElementById('viewer').classList.remove('open');
+      document.getElementById('viewerImg').src = '';
     }
 
     function getDdayBadge(expiry) {
@@ -448,7 +549,13 @@
         custom[idx].used = !custom[idx].used;
         saveCustom(custom);
         render();
+        return;
       }
+      const usedIds = loadUsedIds();
+      if (usedIds.has(id)) usedIds.delete(id);
+      else usedIds.add(id);
+      saveUsedIds(usedIds);
+      render();
     }
 
     function deleteItem(id) {
@@ -459,16 +566,23 @@
 
     function render() {
       const custom = loadCustom();
-      const all = [...custom, ...DEFAULT_ITEMS];
-      const giftCount = custom.filter(x => x.type === 'gifticon' && !x.used).length;
-      document.getElementById('giftCountPill').textContent = `기프티콘 ${giftCount}개`;
+      const usedIds = loadUsedIds();
+      const all = [...custom, ...DEFAULT_ITEMS].map(item => ({ ...item, used: isUsed(item, usedIds) }));
+
+      const usable = all.filter(x => !x.used && (x.type === 'point' || x.type === 'gifticon'));
+      const pointTotal = usable.filter(x => x.type === 'point').reduce((s, x) => s + itemValue(x), 0);
+      const gifts = usable.filter(x => x.type === 'gifticon');
+      const giftTotal = gifts.reduce((s, x) => s + itemValue(x), 0);
+      document.getElementById('totalBalance').textContent = won(pointTotal + giftTotal);
+      document.getElementById('pointPill').textContent = `포인트 · 적립금 ${won(pointTotal)}`;
+      document.getElementById('giftCountPill').textContent = `기프티콘 ${gifts.length}장 · ${won(giftTotal)}`;
 
       const filtered = all.filter(item => currentFilter === 'all' || item.type === currentFilter);
       const container = document.getElementById('listContainer');
 
       if (filtered.length === 0) {
         const msg = currentFilter === 'gifticon'
-          ? '아직 등록된 기프티콘이 없어요.<br>네이버 선물함·Gmail에도 미사용 기프티콘이 없어, 카톡 선물함 이미지가 있으면 <b>+ 직접 추가</b>로 넣어둘 수 있어요!'
+          ? '아직 등록된 기프티콘이 없어요.<br>사진이 있으면 <b>+ 직접 추가</b>로 넣어둘 수 있어요!'
           : '표시할 항목이 없어요.';
         container.innerHTML = `<div class="empty">${msg}</div>`;
         return;
@@ -487,7 +601,7 @@
 
         html += `<div class="section-title"><span>${g.label}</span><span>${rows.length}건</span></div>`;
         if (rows.length === 0) {
-          html += `<div class="empty">아직 등록된 기프티콘이 없어요.<br>네이버 선물함·Gmail에도 미사용 기프티콘이 없어, 카톡 선물함 이미지가 있으면 <b>+ 직접 추가</b>로 넣어둘 수 있어요!</div>`;
+          html += `<div class="empty">아직 등록된 기프티콘이 없어요.<br>사진이 있으면 <b>+ 직접 추가</b>로 넣어둘 수 있어요!</div>`;
           continue;
         }
 
@@ -495,7 +609,11 @@
           const dday = getDdayBadge(item.expiry);
           const ddayHtml = dday ? `<span class="badge ${dday.cls}">${dday.text}</span>` : '';
           const usedHtml = item.used ? `<span class="badge badge-gray">사용 완료</span>` : '';
-          const imgHtml = item.image ? `<img class="gift-img" src="${item.image}" alt="${item.title}" />` : '';
+          const safeTitle = String(item.title || '기프티콘').replace(/'/g, '');
+          const imgHtml = item.image ? `<img class="gift-img" src="${item.image}" alt="${safeTitle}" onclick="openViewer('${item.image}', '${safeTitle}')" />` : '';
+          const barcodeHtml = item.barcode ? `<div class="barcode">${item.barcode}</div>` : '';
+          const hintHtml = item.image ? `<p class="gift-hint">이미지·바코드를 탭하면 크게 볼 수 있어요</p>` : '';
+          const canToggle = !item.builtin || item.type === 'gifticon';
 
           html += `
             <div class="card ${item.used ? 'used-card' : ''}">
@@ -512,9 +630,12 @@
                 <div class="amount">${item.amount || ''}</div>
               </div>
               ${imgHtml}
+              ${barcodeHtml}
+              ${hintHtml}
               <div class="card-actions">
                 ${item.url ? `<a class="link-btn" href="${item.url}" target="_blank" rel="noopener">바로 열기</a>` : ''}
-                ${!item.builtin ? `<button class="link-btn" onclick="toggleUsed('${item.id}')">${item.used ? '미사용으로' : '사용 완료'}</button>` : ''}
+                ${item.image ? `<button class="link-btn" onclick="openViewer('${item.image}', '${safeTitle}')">크게 보기</button>` : ''}
+                ${canToggle ? `<button class="link-btn" onclick="toggleUsed('${item.id}')">${item.used ? '미사용으로' : '사용 완료'}</button>` : ''}
                 ${!item.builtin ? `<button class="ghost-btn" onclick="deleteItem('${item.id}')">삭제</button>` : ''}
               </div>
             </div>
